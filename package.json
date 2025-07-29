@@ -1,6 +1,7 @@
 {
   "name": "task-tracker-api",
   "version": "1.0.0",
+  "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
