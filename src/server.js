@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const pool = require('./src/config/db');
+const pool = require('./config/db');
 const router = express.Router();
 
 const app = express();
