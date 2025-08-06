@@ -1,17 +1,15 @@
-
 const express = require('express');
 const router = express.Router();
-const taskController = require('../controllers/taskController');
+const taskController = require('../controllers/taskController'); // Fixed path
+const { validateTask } = require('../middleware/validation');
 
-router.get('/', taskController.getAllTasks);
-router.post('/', taskController.createTask);
-router.get('/:id', taskController.getTaskById);
-router.put('/:id', taskController.updateTask);
-router.delete('/:id', taskController.deleteTask);
+router.route('/')
+  .get(taskController.getAllTasks)
+  .post(validateTask, taskController.createTask);
+
+router.route('/:id')
+  .get(taskController.getTask)
+  .put(validateTask, taskController.updateTask)
+  .delete(taskController.deleteTask);
 
 module.exports = router;
-
-
-
-
-
