@@ -1,29 +1,59 @@
+const mysql = require('mysql2/promise');
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const pool = require('./config/db');
-const router = express.Router();
 
+// Database pool configuration
+const pool = mysql.createPool({
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  port: process.env.DB_PORT || 3306,
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10000
+});
+
+const router = express.Router();
 const app = express();
 
-// Temporary in-memory storage (replace with MySQL in production)
-let tasks = [
-  { id: 1, title: "Learn React", completed: false },
-  { id: 2, title: "Build Task Tracker", completed: false }
-];
+// Environment validation
+const requiredEnvVars = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'];
+requiredEnvVars.forEach(env => {
+  if (!process.env[env]) {
+    console.error(`⛔ Missing environment variable: ${env}`);
+    process.exit(1);
+  }
+});
 
 // Middleware
 app.use(cors({
-  origin: 'http://localhost:3001', // Your React port
+  origin: process.env.FRONTEND_URL || 'http://localhost:3001',
   credentials: true
 }));
 app.use(express.json());
-app.get("/api/v1/tasks", (req, res) => {
-  res.json([{ id: 1, title: "Sample Task" }]);
-});
 
+// Database initialization
+const initializeDatabase = async () => {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS tasks (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        completed BOOLEAN DEFAULT FALSE
+      )
+    `);
+    console.log('✅ Database table verified');
+  } catch (err) {
+    console.error('❌ Failed to initialize database:', err);
+    throw err;
+  }
+};
 
-// Enhanced DB connection with retry logic
+// Database connection test
 const testDbConnection = async () => {
   try {
     const conn = await pool.getConnection();
@@ -41,8 +71,8 @@ const testDbConnection = async () => {
 // API Routes
 router.get('/', async (req, res) => {
   try {
-    // For production: const [rows] = await pool.query('SELECT * FROM tasks');
-    res.status(200).json(tasks);
+    const [rows] = await pool.query('SELECT * FROM tasks');
+    res.status(200).json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -53,22 +83,20 @@ router.post('/', async (req, res) => {
     const { title } = req.body;
     if (!title) return res.status(400).json({ error: "Title is required" });
     
-    const newTask = {
-      id: Date.now(),
-      title,
-      completed: false
-    };
-    
-    // ACTUAL MYSQL INSERT
     const [result] = await pool.query(
-      'INSERT INTO tasks (id, title, completed) VALUES (?, ?, ?)',
-      [newTask.id, newTask.title, newTask.completed]
+      'INSERT INTO tasks (title, completed) VALUES (?, ?)',
+      [title, false]
     );
     
-    console.log('MySQL Insert Result:', result); // Debug log
+    const newTask = { 
+      id: result.insertId, 
+      title, 
+      completed: false 
+    };
+    
     res.status(201).json(newTask);
   } catch (err) {
-    console.error('MySQL Error:', err); // Detailed error logging
+    console.error('MySQL Error:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -76,13 +104,14 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const task = tasks.find(t => t.id === Number(id));
+    const { completed } = req.body;
     
-    if (!task) return res.status(404).json({ error: "Task not found" });
+    await pool.query(
+      'UPDATE tasks SET completed = ? WHERE id = ?',
+      [completed, id]
+    );
     
-    task.completed = !task.completed;
-    // For production: await pool.query('UPDATE tasks SET completed = ? WHERE id = ?', [task.completed, id]);
-    res.status(200).json(task);
+    res.status(200).json({ id, completed });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -91,8 +120,7 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    tasks = tasks.filter(t => t.id !== Number(id));
-    // For production: await pool.query('DELETE FROM tasks WHERE id = ?', [id]);
+    await pool.query('DELETE FROM tasks WHERE id = ?', [id]);
     res.status(204).end();
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -142,12 +170,13 @@ app.use((err, req, res, next) => {
 const startServer = async () => {
   try {
     await testDbConnection();
+    await initializeDatabase();
     
     const PORT = process.env.PORT || 3000;
-    app.listen(PORT, () => {
-      console.log(`🚀 Server running on http://localhost:${PORT}`);
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`🚀 Server running on port ${PORT}`);
       console.log(`• Environment: ${process.env.NODE_ENV || 'development'}`);
-      console.log(`• Database: ${process.env.DB_HOST || 'localhost'}`);
+      console.log(`• Database: ${process.env.DB_HOST}`);
       console.log(`• API Docs: http://localhost:${PORT}/api/v1/tasks`);
     });
   } catch (err) {
